@@ -38,7 +38,7 @@ Every game is an original design with its own name, characters and art. Never us
 | P2 | Privacy-friendly visit counts per game | Later | Backlog |
 | P2 | Shared sprite and sound helpers to keep new games small | Later | Backlog |
 
-Shipped: ✅ token wallet (30 free, one back every 10 minutes) · ✅ admin accounts with unlimited tokens and a Give tokens form · ✅ coin slot on every game · ✅ sign-in with email link, Google or GitHub · ✅ server-side wallets and scores · ✅ leaderboards page · ✅ Supabase project connected · ✅ token shop on Stripe Checkout with webhook and purchase ledger · ✅ report-a-bug button.
+Shipped: ✅ weekly token wallet (2 guest / 5 registered; production SQL rollout pending) · ✅ admin accounts with unlimited tokens and a Give tokens form · ✅ coin slot on every game · ✅ sign-in with email link, Google or GitHub · ✅ server-side wallets and scores · ✅ leaderboards page · ✅ Supabase project connected · ✅ token shop on Stripe Checkout with webhook and purchase ledger · ✅ report-a-bug button.
 
 ## Games
 
