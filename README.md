@@ -138,9 +138,9 @@ Every game here is an original design: its own name, characters, story and art. 
 
 Every game start goes through `Arcade.insertCoin(callback)` in `assets/arcade.js`, which shows the coin-slot screen and spends one token.
 
-- Guests hold up to **2** free tokens; one returns every 10 minutes. Signed-in wallets currently retain the legacy server cap of 30 until the planned five-free-token SQL migration is deployed. Each page shows when the next one arrives.
+- Guests receive **2** free tokens each Monday at 00:00 UTC. Registered and paid accounts receive **5** weekly after the tier migration is deployed. Purchased credits never expire; unused free credits do not accumulate. Legacy production wallets may still use the old policy until migration.
 - Admins (set in the database, see `docs/LOGIN.md`) play free and can give tokens to other players.
-- Settings are at the top of `assets/arcade.js` (`maxTokens`, `refillMinutes`, `freePlay`). Keep them in step with the numbers in `supabase/schema.sql`.
+- Settings are at the top of `assets/arcade.js` (`maxTokens`, `refillMinutes`, `freePlay`). The authoritative weekly policy is in `supabase/token-tiers.sql`; `schema.sql` is the legacy baseline.
 - For **local development only** (`localhost`, `127.0.0.1`, or loopback IPv6), add `?freeplay` to a game URL to test without spending tokens. Public deployments ignore this switch.
 - Guests' tokens live in their browser (localStorage), where anyone can edit them. Signed-in players' tokens live on the server, which is the groundwork for selling tokens later.
 
