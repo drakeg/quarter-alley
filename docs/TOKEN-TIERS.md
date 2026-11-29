@@ -1,6 +1,6 @@
 # Token tiers — Sprint 2 implementation contract
 
-Status: server migration, frontend support, and automated SQL/browser tests are implemented in a development PR. **Not deployed or validated with a live Stripe test checkout/refund.** This remains the acceptance contract.
+Status: server migration, frontend support, and automated SQL/browser tests are merged into main (PRs #24–25; CI passed). **Not deployed or validated with a live Stripe test checkout/refund.** This remains the acceptance contract.
 
 ## Player tiers
 
