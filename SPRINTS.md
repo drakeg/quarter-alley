@@ -9,7 +9,7 @@ Sprints run one after another; scope changes go through the backlog. Each sprint
 **Goal:** A playable arcade worth sharing.
 
 - [x] 24 original games on the floor (see README)
-- [x] Coin slot and token wallet (30 free, one back every 10 minutes)
+- [x] Coin slot and token wallet (weekly allowance supersedes original refill)
 - [x] Sign-in (email link, Google, GitHub) with server-side wallets, admins and leaderboards
 - [x] Token shop built on Stripe Checkout, hidden until Stripe is connected
 - [x] Report-a-bug button and issue templates
@@ -51,7 +51,8 @@ Sprints run one after another; scope changes go through the backlog. Each sprint
 
 **Acceptance:** A test-mode purchase on the live site credits tokens; a refund removes them; the policy pages are live.
 
-- [ ] Weekly server-side allowance: Monday 00:00 UTC, no intraweek refill; preserve purchased credits (PR #25)
+- [x] Weekly server-side allowance: Monday 00:00 UTC, no intraweek refill; preserve purchased credits (PR #25 merged; CI passed)
+- [ ] Production migration and Stripe test checkout/refund verification
 
 ## Sprint 3 — New cabinets
 
