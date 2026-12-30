@@ -1,7 +1,7 @@
 /* Quarter Alley shared arcade layer
  * - Token wallet: in the browser for guests, on the server for signed-in players
  * - Insert-token coin slot overlay: Arcade.insertCoin(callback)
- * - Accounts (Supabase): sign in with an email link, Google or GitHub
+ * - Accounts: email and password, on this site's own server (server/). Without it everyone plays as a guest
  * - Scores: Arcade.submitScore(score) at game over; leaderboards page reads them
  * - "Report a bug" form that opens a prefilled GitHub issue
  * Include before a game's own script:  <script src="../../assets/arcade.js"></script>
@@ -9,15 +9,10 @@
 (() => {
   'use strict';
   const CONFIG = {
-    maxTokens: 30,        // legacy authenticated server cap until the five-token SQL migration is deployed
     guestMaxTokens: 2,     // guests can hold up to two free tokens
     refillMinutes: 10080, // compatibility accessor; actual reset is Monday 00:00 UTC
     freePlay: false,      // true = no tokens needed anywhere (also: add ?freeplay to a URL)
-    repo: 'drakeg/quarter-alley',
-    // Accounts: paste your Supabase project URL and anon (public) key to switch sign-in on.
-    // See docs/LOGIN.md. Leave empty and everyone plays as a guest.
-    supabaseUrl: 'https://elnvjgphoptaycrneqso.supabase.co',
-    supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVsbnZqZ3Bob3B0YXljcm5lcXNvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQwNzY1OTYsImV4cCI6MjEwOTY1MjU5Nn0.GyIJRN-1J4wdYeQbfuiY5eb1MR4vsbWVNn0sJyAVk2w'
+    repo: 'drakeg/quarter-alley'
   };
   const GAMES = ['Arcade home page', 'Back It In', 'Stack Shack', 'Prairie Schooner', 'Ashfall', 'Glitch Grid', 'Sunset Circuit', 'Spore Storm', 'Rascal Road', 'Iron Treads', 'Starfall', 'Ridgeline', 'Driftrock', 'Lifeline', 'Canopy Run', 'Spring Brawl', 'Hive Swarm', 'Starting Blocks', 'Burrow Bash', 'Marsh Shot', 'Brickwave', 'Bunker Line', 'Soft Landing', 'Cube Hop', 'Fenceline', 'Lightline', 'Accounts / sign-in', 'Leaderboards'];
   const KEY = 'qa-wallet';
@@ -28,11 +23,11 @@
   const emit = () => listeners.forEach(f => { try { f(tokens()); } catch (e) {} });
 
   /* ---------- local (guest) wallet ---------- */
-  const CAP = CONFIG.maxTokens, GUEST_CAP = CONFIG.guestMaxTokens, FREE_CAP = 5, REFILL = CONFIG.refillMinutes * 60000;
+  const GUEST_CAP = CONFIG.guestMaxTokens, FREE_CAP = 5, REFILL = CONFIG.refillMinutes * 60000;
   let mem = null;
   const WEEK = 7 * 86400000;
   const weekStart = now => Math.floor((now + 3 * 86400000) / WEEK) * WEEK - 3 * 86400000;
-  function regen(tokens, last, now, cap = CAP) {
+  function regen(tokens, last, now, cap) {
     return weekStart(last) < weekStart(now) ? { tokens: cap, last: weekStart(now) } : { tokens, last };
   }
   function read() {
@@ -49,22 +44,32 @@
   function write(w) { mem = w; try { localStorage.setItem(KEY, JSON.stringify(w)); } catch (e) {} emit(); }
   write(read());
 
-  /* ---------- accounts (Supabase) ---------- */
+  /* ---------- accounts ---------- */
   // Path from the current page back to the site root, taken from how this script was included ("../../assets/arcade.js" → "../../").
   const ROOT = (() => { const me = document.currentScript; const src = me && me.getAttribute('src') || ''; const i = src.lastIndexOf('assets/arcade.js'); return i > 0 ? src.slice(0, i) : './'; })();
-  const acct = { configured: !!(CONFIG.supabaseUrl && CONFIG.supabaseAnonKey), client: null, user: null, profile: null, wallet: null, ready: null, error: '' };
-  const signedIn = () => !!(acct.client && acct.user);
+  // online: the arcade's server answered. mail: it can send email.
+  const acct = { online: false, mail: false, user: null, profile: null, wallet: null, ready: null, error: '' };
+  // Never throws: { data } or { error: { code, message } }. The session is an HttpOnly cookie, out of reach of scripts.
+  async function api(route, body = {}) {
+    let out;
+    try {
+      const res = await fetch(ROOT + 'api/' + route, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      out = await res.json();
+    } catch (e) { return { error: { code: 'network', message: 'Could not reach the arcade server. Check your connection and try again.' } }; }
+    if (out.error) {
+      if (out.error.code === 'signed_out' && acct.user) { acct.user = acct.wallet = acct.profile = null; emit(); }
+      return { error: out.error };
+    }
+    return { data: out.data };
+  }
+  const rpc = (name, args) => api('rpc/' + name, args);
+  async function useAccount(user) { acct.user = user; acct.wallet = acct.profile = null; await refreshAccount(); }
+  const signedIn = () => !!acct.user;
   const isAdmin = () => !!(signedIn() && acct.wallet && acct.wallet.is_admin);
   function serverWallet() { // only free credits regenerate; purchased credits never suppress refills
     const w = acct.wallet, last = w.last_regen ? Date.parse(w.last_regen) : Date.now();
-    if (typeof w.free_tokens === 'number' && typeof w.bonus_tokens === 'number') {
-      const r = regen(w.free_tokens, last, Date.now(), FREE_CAP);
-      return { tokens: r.tokens + w.bonus_tokens, free_tokens: r.tokens,
-        bonus_tokens: w.bonus_tokens, last: r.last, cap: FREE_CAP };
-    }
-    // Compatibility during migration: old Supabase RPCs have a 30-token cap.
-    const r = regen(w.tokens, last, Date.now(), CAP);
-    return { ...r, free_tokens: r.tokens, bonus_tokens: 0, cap: CAP };
+    const r = regen(w.free_tokens, last, Date.now(), FREE_CAP);
+    return { tokens: r.tokens + w.bonus_tokens, free_tokens: r.tokens, bonus_tokens: w.bonus_tokens, last: r.last, cap: FREE_CAP };
   }
   function tokens() {
     if (isAdmin()) return Infinity;
@@ -84,45 +89,33 @@
   }
   const fmtTokens = n => n === Infinity ? '∞' : String(n);
   const fmtWait = ms => { const s = Math.ceil(ms / 1000); return Math.floor(s / 86400) + 'd ' + Math.floor(s % 86400 / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm'; };
-  function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('load')); document.head.appendChild(s); }); }
+  let retry;
   async function refreshAccount() {
-    if (!acct.client || !acct.user) { acct.profile = null; acct.wallet = null; emit(); return; }
-    try {
-      const [details, p] = await Promise.all([
-        acct.client.rpc('get_wallet_details'),
-        acct.client.from('profiles').select('display_name').eq('id', acct.user.id).maybeSingle()
-      ]);
-      // Existing production databases may not yet have the additive tier migration.
-      let w = details;
-      if (details.error && (details.error.code === 'PGRST202' ||
-          /get_wallet_details.*(?:not found|schema cache)/i.test(details.error.message || ''))) {
-        w = await acct.client.rpc('get_wallet');
-      }
-      if (w.error) throw w.error;
-      const wallet = Array.isArray(w.data) ? w.data[0] : w.data;
-      if (!wallet || typeof wallet.tokens !== 'number') throw new Error('wallet_unavailable');
+    if (!acct.user) { acct.profile = null; acct.wallet = null; emit(); return; }
+    const id = acct.user.id;
+    const [w, p] = await Promise.all([
+      rpc('get_wallet_details'),
+      api('db', { table: 'profiles', op: 'select', select: 'display_name', filters: [['eq', 'id', id]] })
+    ]);
+    if (!acct.user || acct.user.id !== id) return; // signed out meanwhile
+    const wallet = w.data && w.data[0];
+    if (wallet && typeof wallet.tokens === 'number') {
       acct.wallet = wallet;
-      acct.profile = p.data || { display_name: null };
+      acct.profile = (p.data && p.data[0]) || { display_name: null };
       acct.error = '';
-    } catch (e) {
+    } else {
       acct.wallet = null; // fail closed: never silently debit guest tokens for a signed-in player
       acct.error = 'Could not reach the arcade server.';
+      clearTimeout(retry); retry = setTimeout(refreshAccount, 5000);
     }
     emit();
   }
-  if (acct.configured) {
-    acct.ready = (async () => {
-      try {
-        if (!window.supabase) await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js');
-        acct.client = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey, { auth: { persistSession: true, detectSessionInUrl: true, autoRefreshToken: true } });
-        const { data } = await acct.client.auth.getSession();
-        acct.user = data && data.session ? data.session.user : null;
-        await refreshAccount();
-        acct.client.auth.onAuthStateChange((_ev, session) => { const was = acct.user && acct.user.id; acct.user = session ? session.user : null; if ((acct.user && acct.user.id) !== was) refreshAccount(); });
-      } catch (e) { acct.error = 'Sign-in is unavailable right now.'; acct.client = null; }
-      emit();
-    })();
-  }
+  acct.ready = (async () => {
+    const { data } = await api('auth/session');
+    if (!data) { acct.error = 'Sign-in is unavailable right now.'; emit(); return; }
+    acct.online = true; acct.mail = data.mail; acct.user = data.user;
+    await refreshAccount();
+  })();
   const displayName = () => (acct.profile && acct.profile.display_name) || (acct.user && acct.user.email ? acct.user.email.split('@')[0] : 'Player');
   const gameSlug = () => { const m = location.pathname.match(/\/games\/([^/]+)/); return m ? m[1] : null; };
 
@@ -255,19 +248,15 @@
 
   /* ---------- insert coin ---------- */
   async function spendServer() {
-    const r = await acct.client.rpc('spend_token');
+    const r = await rpc('spend_token');
     if (r.error) { const out = /out_of_tokens/.test(r.error.message || ''); throw new Error(out ? 'out' : 'net'); }
-    const left = Array.isArray(r.data) ? r.data[0] : r.data;
+    const left = r.data;
     if (acct.wallet) {
       if (!acct.wallet.is_admin) {
         const before = serverWallet();
-        if (typeof acct.wallet.free_tokens === 'number') {
-          if (before.free_tokens > 0) acct.wallet.free_tokens = before.free_tokens - 1;
-          else acct.wallet.bonus_tokens = Math.max(0, before.bonus_tokens - 1);
-          acct.wallet.last_regen = new Date(before.free_tokens >= FREE_CAP ? Date.now() : before.last).toISOString();
-        } else if (before.tokens >= CAP) {
-          acct.wallet.last_regen = new Date().toISOString();
-        }
+        acct.wallet.free_tokens = Math.max(0, before.free_tokens - 1);
+        if (!before.free_tokens) acct.wallet.bonus_tokens = Math.max(0, before.bonus_tokens - 1);
+        acct.wallet.last_regen = new Date(before.free_tokens >= FREE_CAP ? Date.now() : before.last).toISOString();
         acct.wallet.tokens = typeof left === 'number' ? left : Math.max(0, before.tokens - 1);
       }
       acct.wallet.games_played = (acct.wallet.games_played || 0) + 1;
@@ -278,11 +267,11 @@
     ac();
     if (freePlay) { onCredit(); return; }
     if (open) return;
-    if (acct.ready) { await Promise.race([acct.ready, new Promise(r => setTimeout(r, 2500))]); }
+    await Promise.race([acct.ready, new Promise(r => setTimeout(r, 2500))]);
     const server = signedIn(); // signed-in failures must never fall through to guest wallet
     const n = tokens();
     const outOf = n <= 0;
-    const who = server ? `Signed in as ${esc(displayName())}` : (acct.configured && acct.client ? 'Playing as a guest' : '');
+    const who = server ? `Signed in as ${esc(displayName())}` : (acct.online ? 'Playing as a guest' : '');
     const m = modal(`<div class="qa-door ${outOf ? '' : 'qa-ready'}" aria-labelledby="qa-t">
         <p class="qa-marq" id="qa-t">${outOf ? 'OUT OF TOKENS' : 'INSERT TOKEN'}</p>
         <p class="qa-sub" data-wait>${outOf ? `Weekly free allowance resets in ${fmtWait(nextTokenIn() || REFILL)}.` : esc(opts.label || '1 token = 1 game')}</p>
@@ -376,72 +365,101 @@
     if (!game || score <= 0) return;
     const key = game + ':' + score + ':' + Math.floor(Date.now() / 5000);
     if (submitted.has(key)) return; submitted.add(key);
-    if (acct.ready) await Promise.race([acct.ready, new Promise(r => setTimeout(r, 2500))]);
+    await Promise.race([acct.ready, new Promise(r => setTimeout(r, 2500))]);
     if (signedIn()) {
-      const r = await acct.client.rpc('submit_score', { p_game: game, p_score: score });
+      const r = await rpc('submit_score', { p_game: game, p_score: score });
       if (r.error) toast('Your score could not be saved. Check your connection.');
       else toast(`Score ${score.toLocaleString()} saved to your account. <a href="${rootHref()}leaderboards/#${game}">Leaderboard</a>`);
-    } else if (acct.configured && acct.client) {
+    } else if (acct.online) {
       const t = toast(`Nice game! <button type="button">Sign in</button> to put scores like ${score.toLocaleString()} on the leaderboard.`);
       t.querySelector('button').onclick = () => { t.remove(); signIn(); };
     }
   }
   async function topScores(game, limit = 10) {
-    if (!acct.configured) return { error: 'off' };
     await acct.ready;
-    if (!acct.client) return { error: 'net' };
-    const r = await acct.client.rpc('top_scores', { p_game: game, p_limit: limit });
+    if (!acct.online) return { error: 'net' };
+    const r = await rpc('top_scores', { p_game: game, p_limit: limit });
     return r.error ? { error: 'net' } : { rows: r.data || [] };
   }
 
   /* ---------- sign in / account ---------- */
-  function signIn() {
+  const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const FORMS = { // what the one account form shows in each mode
+    in: { title: 'Sign in to Quarter Alley', text: 'Keep your tokens on every device and put your high scores on the leaderboards. Guests can keep playing without an account.', go: 'Sign in' },
+    up: { title: 'Create your account', text: 'Your player name shows on the leaderboards. Your email never does.', go: 'Create account' },
+    setup: { title: 'Create the admin account', text: 'This is a new arcade. The first account runs it: unlimited tokens, and it can give tokens to players.', go: 'Create admin account' },
+    forgot: { title: 'Forgot your password?', text: 'We will email you a link to choose a new one.', go: 'Send the link' },
+    reset: { title: 'Choose a new password', text: 'You will be signed in here and signed out everywhere else.', go: 'Save password' }
+  };
+  function signIn(mode = 'in', token) {
     if (open) return;
-    if (!acct.configured || !acct.client) {
+    if (!FORMS[mode]) mode = 'in';
+    if (!acct.online) {
       const m = modal(`<div class="qa-form" aria-labelledby="qa-st"><h2 id="qa-st">Player accounts</h2>
-        <p style="font-size:14px;color:#cfc6b4">${acct.configured ? esc(acct.error || 'Sign-in is starting up. Try again in a moment.') : 'Accounts are not switched on yet. For now your tokens and high scores are saved in this browser.'}</p>
+        <p style="font-size:14px;color:#cfc6b4">${esc(acct.error || 'Sign-in is starting up. Try again in a moment.')} For now your tokens are saved in this browser.</p>
         <div class="qa-row" style="justify-content:flex-start"><button type="button" class="qa-btn qa-pri" data-cancel>OK</button></div></div>`);
       m.el.querySelector('[data-cancel]').onclick = () => m.close(); setTimeout(() => m.el.querySelector('[data-cancel]').focus(), 30); return;
     }
+    const f = FORMS[mode], fresh = mode === 'up' || mode === 'setup' || mode === 'reset';
     const m = modal(`<form class="qa-form" aria-labelledby="qa-st" novalidate>
-      <h2 id="qa-st">Sign in to Quarter Alley</h2>
-      <p style="font-size:14px;color:#cfc6b4">Keep your tokens on every device and put your high scores on the leaderboards. Guests can keep playing without an account.</p>
-      <div class="qa-stack">
-        <button type="button" class="qa-btn" data-p="google"><svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continue with Google</button>
-        <button type="button" class="qa-btn" data-p="github"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.6 0 0 3.6 0 8c0 3.5 2.3 6.5 5.5 7.6.4.1.5-.2.5-.4v-1.4c-2.2.5-2.7-1-2.7-1-.4-.9-.9-1.2-.9-1.2-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.3 1.9.9 2.4.7.1-.5.3-.9.5-1.1-1.8-.2-3.6-.9-3.6-4 0-.9.3-1.6.8-2.1-.1-.2-.4-1 .1-2.1 0 0 .7-.2 2.2.8.6-.2 1.3-.3 2-.3s1.4.1 2 .3c1.5-1 2.2-.8 2.2-.8.4 1.1.2 1.9.1 2.1.5.6.8 1.3.8 2.1 0 3.1-1.9 3.7-3.6 3.9.3.3.5.8.5 1.5v2.2c0 .2.1.5.6.4C13.7 14.5 16 11.5 16 8c0-4.4-3.6-8-8-8z"/></svg>Continue with GitHub</button>
-      </div>
-      <div class="qa-or">or</div>
-      <label>Email<input type="email" id="qa-email" autocomplete="email" placeholder="you@example.com"></label>
-      <button type="submit" class="qa-btn qa-pri">Email me a sign-in link</button>
+      <h2 id="qa-st">${f.title}</h2>
+      <p style="font-size:14px;color:#cfc6b4">${f.text}</p>
+      ${mode === 'up' || mode === 'setup' ? '<label>Player name<input id="qa-pname" maxlength="16" autocomplete="nickname"></label>' : ''}
+      ${mode === 'reset' ? '' : '<label>Email<input type="email" id="qa-email" autocomplete="email" placeholder="you@example.com"></label>'}
+      ${mode === 'forgot' ? '' : `<label>Password<input type="password" id="qa-pw" autocomplete="${fresh ? 'new-password' : 'current-password'}"${fresh ? ' placeholder="At least 8 characters"' : ''}></label>`}
       <p class="qa-msg" id="qa-smsg" aria-live="polite"></p>
-      <div class="qa-row" style="justify-content:flex-start"><button type="button" class="qa-btn" data-cancel>Not now</button></div>
+      <div class="qa-row" style="justify-content:flex-start">
+        <button type="submit" class="qa-btn qa-pri">${f.go}</button>
+        ${mode === 'in' ? '<button type="button" class="qa-btn" data-to="up">Create an account</button>' + (acct.mail ? '<button type="button" class="qa-btn" data-to="forgot">Forgot password?</button>' : '') : ''}
+        ${mode === 'up' || mode === 'forgot' ? '<button type="button" class="qa-btn" data-to="in">Sign in instead</button>' : ''}
+        <button type="button" class="qa-btn" data-cancel>Not now</button></div>
     </form>`);
     const el = m.el, $ = s => el.querySelector(s), msg = $('#qa-smsg');
-    const back = location.href.split('#')[0];
-    el.querySelectorAll('[data-p]').forEach(b => b.onclick = async () => {
-      b.disabled = true; msg.className = 'qa-msg'; msg.textContent = 'Opening ' + (b.dataset.p === 'google' ? 'Google' : 'GitHub') + '…';
-      const r = await acct.client.auth.signInWithOAuth({ provider: b.dataset.p, options: { redirectTo: back } });
-      if (r.error) { b.disabled = false; msg.className = 'qa-msg qa-err'; msg.textContent = 'That sign-in option is not available yet. Try the email link.'; }
-    });
+    const say = (text, bad) => { msg.className = 'qa-msg' + (bad ? ' qa-err' : ''); msg.textContent = text; };
+    el.querySelectorAll('[data-to]').forEach(b => b.onclick = () => { m.close(); signIn(b.dataset.to); });
     $('form').addEventListener('submit', async e => {
       e.preventDefault();
-      const email = $('#qa-email').value.trim();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg.className = 'qa-msg qa-err'; msg.textContent = 'Enter a full email address, like name@example.com.'; $('#qa-email').focus(); return; }
-      const btn = $('button[type=submit]'); btn.disabled = true; msg.className = 'qa-msg'; msg.textContent = 'Sending…';
-      const r = await acct.client.auth.signInWithOtp({ email, options: { emailRedirectTo: back } });
+      const val = id => { const i = $(id); return i ? i.value.trim() : ''; }, email = val('#qa-email'), password = $('#qa-pw') ? $('#qa-pw').value : '', name = val('#qa-pname');
+      if ($('#qa-pname') && name.length < 2) { say('Choose a player name with at least 2 characters.', true); $('#qa-pname').focus(); return; }
+      if ($('#qa-email') && !EMAIL.test(email)) { say('Enter a full email address, like name@example.com.', true); $('#qa-email').focus(); return; }
+      if (fresh && password.length < 8) { say('Use at least 8 characters for the password.', true); $('#qa-pw').focus(); return; }
+      const btn = $('button[type=submit]'); btn.disabled = true; say('One moment…');
+      const { data, error } = mode === 'in' ? await api('auth/login', { email, password })
+        : mode === 'forgot' ? await api('auth/forgot', { email })
+        : mode === 'reset' ? await api('auth/reset', { token, password })
+        : await api('auth/signup', { email, password, meta: { name }, setup: mode === 'setup' });
       btn.disabled = false;
-      if (r.error) { msg.className = 'qa-msg qa-err'; msg.textContent = /rate/i.test(r.error.message) ? 'Too many tries. Wait a minute and send again.' : 'The link could not be sent. Check the address and try again.'; }
-      else { msg.className = 'qa-msg'; msg.textContent = `Check ${email} for your sign-in link. You can close this window.`; }
+      if (error) { say(error.message, true); return; }
+      if (mode === 'forgot') { say('If that email has an account, a link is on its way. Check your inbox and spam.'); return; }
+      if (!data.user) { say(`Check ${email} for a link to confirm your account.`); return; }
+      await useAccount(data.user); m.close(); toast(`Welcome, ${esc(displayName())}!`);
     });
     $('[data-cancel]').onclick = () => m.close();
-    setTimeout(() => el.querySelector('[data-p]').focus(), 30);
+    setTimeout(() => { const i = $('input'); if (i) i.focus(); }, 30);
   }
+  // Links from emails (/reset#token=…, /confirm#token=…), and first-run setup on a new arcade.
+  (async () => {
+    const kind = (location.pathname.match(/\/(reset|confirm)\/?$/) || [])[1];
+    const token = kind && new URLSearchParams(location.hash.slice(1)).get('token');
+    if (kind) { try { history.replaceState(null, '', ROOT); } catch (e) {} }
+    await acct.ready;
+    if (!acct.online) return;
+    if (document.readyState === 'loading') await new Promise(done => document.addEventListener('DOMContentLoaded', done));
+    if (token && kind === 'reset') signIn('reset', token);
+    else if (token) {
+      const { data, error } = await api('auth/confirm', { token });
+      if (error) toast(esc(error.message), 8000); else { await useAccount(data.user); toast('Email confirmed. You are signed in.'); }
+    } else if (!signedIn() && !gameSlug()) {
+      const { data } = await rpc('admin_exists');
+      if (data === false) signIn('setup');
+    }
+  })();
   function accountMenu() {
     if (open) return;
     if (!signedIn()) { signIn(); return; }
     const w = acct.wallet || { tokens: 0, games_played: 0 };
     const tier = isAdmin() ? 'Admin' : w.has_purchased ? 'Paid' : 'Registered';
-    const breakdown = typeof w.free_tokens === 'number' ? serverWallet() : null;
+    const breakdown = acct.wallet ? serverWallet() : null;
     const m = modal(`<form class="qa-form" aria-labelledby="qa-at" novalidate>
       <h2 id="qa-at">Your account</h2>
       <p style="font-size:14px;color:#cfc6b4">${esc(acct.user.email || '')}</p>
@@ -452,6 +470,11 @@
       <p>${tier} tier${breakdown ? ` · ${breakdown.free_tokens} free + ${breakdown.bonus_tokens} bonus tokens` : ''}</p>
       <label>Display name on leaderboards<input id="qa-name" maxlength="20" value="${esc(displayName())}"></label>
       <div id="qa-hist" hidden></div>
+      <details class="qa-hist"><summary>Change password</summary>
+        <label>Current password<input type="password" id="qa-old" autocomplete="current-password"></label>
+        <label>New password<input type="password" id="qa-new" autocomplete="new-password" placeholder="At least 8 characters"></label>
+        <div><button type="button" class="qa-btn" id="qa-chpw">Change password</button></div>
+      </details>
       <p class="qa-msg" id="qa-amsg" aria-live="polite"></p>
       ${isAdmin() ? `<fieldset style="border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;margin:0">
         <legend style="font-size:12px;color:#f2b632;padding:0 4px">Admin · give tokens</legend>
@@ -472,16 +495,21 @@
       e.preventDefault();
       const name = $('#qa-name').value.trim();
       if (name.length < 2) { msg.className = 'qa-msg qa-err'; msg.textContent = 'Use at least 2 characters.'; return; }
-      const r = await acct.client.from('profiles').update({ display_name: name }).eq('id', acct.user.id);
+      const r = await api('db', { table: 'profiles', op: 'update', values: { display_name: name }, filters: [['eq', 'id', acct.user.id]] });
       if (r.error) { msg.className = 'qa-msg qa-err'; msg.textContent = /unique|duplicate/i.test(r.error.message) ? 'That name is taken. Try another.' : 'The name could not be saved. Try again.'; }
       else { acct.profile = { display_name: name }; msg.className = 'qa-msg'; msg.textContent = 'Saved.'; emit(); }
     });
+    $('#qa-chpw').onclick = async () => {
+      const r = await api('auth/password', { current: $('#qa-old').value, password: $('#qa-new').value });
+      msg.className = 'qa-msg' + (r.error ? ' qa-err' : ''); msg.textContent = r.error ? r.error.message : 'Password changed. Your other devices are signed out.';
+      if (!r.error) $('#qa-old').value = $('#qa-new').value = '';
+    };
     if (isAdmin()) $('#qa-grant').onclick = async () => {
       const email = $('#qa-gemail').value.trim(), amt = parseInt($('#qa-gamt').value, 10), gm = $('#qa-gmsg');
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { gm.className = 'qa-msg qa-err'; gm.textContent = 'Enter the email the player signs in with.'; return; }
       if (!(amt >= 1 && amt <= 10000)) { gm.className = 'qa-msg qa-err'; gm.textContent = 'Give between 1 and 10,000 tokens.'; return; }
-      const r = await acct.client.rpc('grant_tokens', { p_email: email, p_amount: amt });
-      if (r.error) { gm.className = 'qa-msg qa-err'; gm.textContent = /no_such_player/.test(r.error.message) ? 'No player has signed in with that email yet.' : 'The tokens could not be given. Try again.'; }
+      const r = await rpc('grant_tokens', { p_email: email, p_amount: amt });
+      if (r.error) { gm.className = 'qa-msg qa-err'; gm.textContent = /no_such_player/.test(r.error.message) ? 'No player has an account with that email yet.' : 'The tokens could not be given. Try again.'; }
       else { gm.className = 'qa-msg'; gm.textContent = `Gave ${amt} tokens. They now have ${r.data}.`; }
     };
     loadPurchases().then(rows => {
@@ -490,7 +518,7 @@
       box.innerHTML = `<details class="qa-hist"><summary>Purchases (${rows.length})</summary><ul>${rows.map(r => `<li><span>${esc(new Date(r.created_at).toLocaleDateString())}</span><span>${r.tokens} tokens</span><span>${money(r.amount_cents)}${r.refunded_tokens ? ` · <em>${r.refunded_tokens >= r.tokens ? 'refunded' : r.refunded_tokens + ' refunded'}</em>` : ''}</span></li>`).join('')}</ul>
         <p>Need a refund? See the <a href="${rootHref()}legal/refunds/">refund policy</a> or <a href="${rootHref()}contact/">contact us</a>.</p></details>`;
     });
-    $('[data-out]').onclick = async () => { await acct.client.auth.signOut(); acct.user = null; acct.wallet = null; acct.profile = null; emit(); m.close(); toast('Signed out. You are playing as a guest.'); };
+    $('[data-out]').onclick = async () => { const r = await api('auth/logout'); if (r.error) { msg.className = 'qa-msg qa-err'; msg.textContent = r.error.message; return; } acct.user = null; acct.wallet = null; acct.profile = null; emit(); m.close(); toast('Signed out. You are playing as a guest.'); };
     $('[data-cancel]').onclick = () => m.close();
     const buy = $('[data-buy]');
     if (buy) { shopInfo().then(sh => { if (sh.ready) buy.hidden = false; }); buy.onclick = () => { m.close(); openShop(); }; }
@@ -535,12 +563,10 @@
     setTimeout(() => $('#qa-what').focus(), 30);
   }
 
-  /* ---------- token shop (Stripe Checkout via the Supabase "shop" function) ---------- */
+  /* ---------- token shop (Stripe Checkout, opened by server/shop.js) ---------- */
   let shopCache = null;
-  function shopInfo() { // { ready, packs }. ready stays false until the Stripe secrets are set in Supabase.
-    if (!acct.configured) return Promise.resolve({ ready: false, packs: [] });
-    if (!shopCache) shopCache = fetch(CONFIG.supabaseUrl + '/functions/v1/shop', { headers: { apikey: CONFIG.supabaseAnonKey, Authorization: 'Bearer ' + CONFIG.supabaseAnonKey } })
-      .then(r => r.ok ? r.json() : { ready: false, packs: [] }).catch(() => { shopCache = null; return { ready: false, packs: [] }; });
+  function shopInfo() { // { ready, packs }. ready stays false until the Stripe secrets are set on the server.
+    if (!shopCache) shopCache = api('shop').then(({ data }) => { if (!data) shopCache = null; return data || { ready: false, packs: [] }; });
     return shopCache;
   }
   const money = c => '$' + (c / 100).toFixed(2);
@@ -562,17 +588,10 @@
     el.querySelectorAll('[data-pack]').forEach(b => b.onclick = async () => {
       el.querySelectorAll('[data-pack]').forEach(x => x.disabled = true);
       msg.className = 'qa-msg'; msg.textContent = 'Opening secure checkout…';
-      try {
-        const { data } = await acct.client.auth.getSession();
-        const tok = data && data.session && data.session.access_token;
-        const r = await fetch(CONFIG.supabaseUrl + '/functions/v1/shop', { method: 'POST', headers: { apikey: CONFIG.supabaseAnonKey, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ pack: b.dataset.pack, return_url: location.href.split('#')[0] }) });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok || !j.url) throw new Error(j.error || 'net');
-        location.href = j.url;
-      } catch (e) {
-        el.querySelectorAll('[data-pack]').forEach(x => x.disabled = false);
-        msg.className = 'qa-msg qa-err'; msg.textContent = e.message === 'not_signed_in' ? 'Your sign-in has expired. Sign in again and retry.' : 'Checkout could not be opened. Try again in a moment.';
-      }
+      const { data, error } = await api('checkout', { pack: b.dataset.pack, return_url: location.href.split('#')[0] });
+      if (data) { location.href = data.url; return; }
+      el.querySelectorAll('[data-pack]').forEach(x => x.disabled = false);
+      msg.className = 'qa-msg qa-err'; msg.textContent = error.code === 'signed_out' ? 'Your sign-in has expired. Sign in again and retry.' : 'Checkout could not be opened. Try again in a moment.';
     });
     setTimeout(() => { const f = el.querySelector('[data-pack]'); f && f.focus(); }, 30);
   }
@@ -592,25 +611,15 @@
 
   async function loadPurchases() {
     if (!signedIn()) return [];
-    try {
-      const { data, error } = await acct.client.from('purchases').select('created_at,pack,tokens,amount_cents,refunded_tokens').order('created_at', { ascending: false }).limit(20);
-      return error ? [] : data || [];
-    } catch (e) { return []; }
+    const { data } = await api('db', { table: 'purchases', op: 'select', select: 'created_at,pack,tokens,amount_cents,refunded_tokens', order: [['created_at', false]], limit: 20 });
+    return data || [];
   }
-  // Contact form → private inbox in Supabase (send_message). Throws Error('bad_email' | 'too_short' | 'slow_down' | 'offline' | 'failed').
+  // Contact form → private inbox (send_message). Throws Error('bad_email' | 'too_short' | 'slow_down' | 'offline' | 'failed').
   async function sendMessage({ name, email, topic, body }) {
-    if (!acct.configured) throw new Error('offline');
-    let auth = CONFIG.supabaseAnonKey;
-    try { if (acct.client) { const { data } = await acct.client.auth.getSession(); if (data && data.session) auth = data.session.access_token; } } catch (e) {}
-    let r;
-    try {
-      r = await fetch(CONFIG.supabaseUrl + '/rest/v1/rpc/send_message', { method: 'POST', headers: { apikey: CONFIG.supabaseAnonKey, Authorization: 'Bearer ' + auth, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ p_name: name, p_email: email, p_topic: topic, p_body: body, p_page: location.pathname }) });
-    } catch (e) { throw new Error('offline'); }
-    if (r.ok) return true;
-    const j = await r.json().catch(() => ({}));
-    const code = ['bad_email', 'too_short', 'slow_down'].find(c => String(j.message || '').includes(c));
-    throw new Error(code || 'failed');
+    const { error } = await rpc('send_message', { p_name: name, p_email: email, p_topic: topic, p_body: body, p_page: location.pathname });
+    if (!error) return true;
+    if (error.code === 'network') throw new Error('offline');
+    throw new Error(['bad_email', 'too_short', 'slow_down'].find(c => error.message.includes(c)) || 'failed');
   }
 
   /* ---------- toolbar ---------- */
@@ -650,11 +659,11 @@
 
   window.Arcade = {
     insertCoin, tokens, reportBug, openShop, shopInfo, sendMessage,
-    get userEmail() { return (acct.user && acct.user.email) || ''; }, coinSVG, submitScore, topScores, signIn, accountMenu, toast,
+    get userEmail() { return (acct.user && acct.user.email) || ''; }, coinSVG, submitScore, topScores, signIn: () => signIn(), accountMenu, toast,
     onChange: f => listeners.push(f),
-    get freePlay() { return freePlay; }, get maxTokens() { return signedIn() ? (acct.wallet && typeof acct.wallet.free_tokens === 'number' ? FREE_CAP : CAP) : GUEST_CAP; }, get refillMinutes() { return CONFIG.refillMinutes; },
+    get freePlay() { return freePlay; }, get maxTokens() { return signedIn() ? FREE_CAP : GUEST_CAP; }, get refillMinutes() { return CONFIG.refillMinutes; },
     get isAdmin() { return isAdmin(); }, nextTokenIn, fmtTokens, fmtWait,
-    get accountsOn() { return acct.configured; }, get signedIn() { return signedIn(); }, get playerName() { return signedIn() ? displayName() : null; },
+    get accountsOn() { return true; }, get signedIn() { return signedIn(); }, get playerName() { return signedIn() ? displayName() : null; },
     games: [
       ['back-it-in', 'Back It In'],       ['stack-shack', 'Stack Shack'], ['prairie-schooner', 'Prairie Schooner'], ['glitch-grid', 'Glitch Grid'], ['sunset-circuit', 'Sunset Circuit'],
       ['spore-storm', 'Spore Storm'], ['rascal-road', 'Rascal Road'], ['iron-treads', 'Iron Treads'], ['starfall', 'Starfall'], ['ridgeline', 'Ridgeline'], ['driftrock', 'Driftrock'], ['lifeline', 'Lifeline'], ['canopy-run', 'Canopy Run'], ['spring-brawl', 'Spring Brawl'], ['hive-swarm', 'Hive Swarm'], ['starting-blocks', 'Starting Blocks'], ['burrow-bash', 'Burrow Bash'], ['marsh-shot', 'Marsh Shot'], ['brickwave', 'Brickwave'], ['bunker-line', 'Bunker Line'], ['soft-landing', 'Soft Landing'], ['cube-hop', 'Cube Hop'], ['fenceline', 'Fenceline'], ['lightline', 'Lightline']

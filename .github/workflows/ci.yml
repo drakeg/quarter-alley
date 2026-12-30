@@ -38,29 +38,31 @@ jobs:
     name: Wallet SQL integration
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v7
-      - name: Run tier migration and lifecycle assertions in isolated PostgreSQL
-        run: |
-          docker run -d --name qa-wallet-test -e POSTGRES_PASSWORD=ephemeral postgres:17-alpine
-          trap 'docker logs --tail 50 qa-wallet-test || true; docker rm -f qa-wallet-test >/dev/null 2>&1 || true' EXIT
-          for i in $(seq 1 30); do
-            if docker exec qa-wallet-test pg_isready -h 127.0.0.1 -U postgres; then break; fi
-            sleep 1
-          done
-          for file in \
-            tests/sql/fixtures.sql \
-            supabase/schema.sql \
-            supabase/payments.sql \
-            supabase/support.sql \
-            tests/sql/legacy-wallets.sql \
-            supabase/token-tiers.sql \
-            tests/sql/check-wallets.sql \
-            supabase/token-tiers.sql \
-            tests/sql/check-idempotency.sql; do
-            echo "Checking $file"
-            docker exec -i qa-wallet-test psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 < "$file"
-          done
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: New install and conversion from every stage of the old database
+        run: npm run test:db
+      - name: Sign-in, tokens, scores and payments, end to end
+        run: createdb api_test && npm run test:api
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/api_test
 
   compose:
     name: Docker Compose environment
@@ -74,7 +76,10 @@ jobs:
           for p in / games/brickwave/ leaderboards/ assets/arcade.js; do
             code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080/$p"); echo "$p $code"; test "$code" = 200
           done
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/.git/config)" = 403
+          curl -fsS http://localhost:8080/api/health
+          for p in .git/config package.json server/api.js; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080/$p"); echo "$p $code"; test "$code" = 404
+          done
       - if: always()
         run: docker compose down
 

@@ -6,9 +6,10 @@ Please **don't** post credentials, personal data or working exploits in public i
 
 ## What matters most here
 
-- **Player wallets and purchases.** Token balances and purchases live in Supabase behind row-level security. Players can read only their own wallet and purchases; spending, crediting and granting happen in database functions that check who is calling.
-- **Payments.** Card details are handled entirely by Stripe Checkout. The `stripe-webhook` function accepts only requests carrying a valid Stripe signature from the last five minutes, and each Checkout session can be credited once.
-- **Keys.** Only the public anon key ships in the site. The service_role key and Stripe keys exist only as Supabase secrets. CI fails if a secret-looking key appears in the site or docs.
+- **Player wallets and purchases.** Token balances and purchases live in PostgreSQL behind row-level security. Players can read only their own wallet and purchases; spending, crediting and granting happen in database functions that check who is calling.
+- **Payments.** Card details are handled entirely by Stripe Checkout. The server accepts only payment notices carrying a valid Stripe signature from the last five minutes, and each Checkout session can be credited once.
+- **Accounts.** Sign-in is the arcade's own code: scrypt password hashes, cookies scripts can't read, one-time emailed links and attempt limits. A browser reaches only the tables and functions named in `server.config.js`.
+- **Keys.** The site ships no keys. The database address and Stripe keys exist only in the host's settings. CI fails if a secret-looking key appears in the site or docs.
 - **Guest tokens** live in the browser and can be edited by the player. That's accepted: they are free and never convert to anything paid.
 
 ## Automation

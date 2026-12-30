@@ -1,7 +1,7 @@
 # Quarter Alley Arcade
 
 <!-- madmallard-badges:start -->
-![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white) ![Docker Compose](https://img.shields.io/badge/Docker%20Compose-2496ED?logo=docker&logoColor=white) ![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white) ![Docker Compose](https://img.shields.io/badge/Docker%20Compose-2496ED?logo=docker&logoColor=white) ![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white) ![Vercel](https://img.shields.io/badge/Vercel-000000?logo=vercel&logoColor=white)
 
 [![ci](https://github.com/drakeg/quarter-alley/actions/workflows/ci.yml/badge.svg)](https://github.com/drakeg/quarter-alley/actions/workflows/ci.yml) [![codeql](https://github.com/drakeg/quarter-alley/actions/workflows/codeql.yml/badge.svg)](https://github.com/drakeg/quarter-alley/actions/workflows/codeql.yml) [![merge-after-checks](https://github.com/drakeg/quarter-alley/actions/workflows/merge-after-checks.yml/badge.svg)](https://github.com/drakeg/quarter-alley/actions/workflows/merge-after-checks.yml) [![License](https://img.shields.io/github/license/drakeg/quarter-alley)](https://github.com/drakeg/quarter-alley/blob/HEAD/LICENSE) [![Release](https://img.shields.io/github/v/release/drakeg/quarter-alley)](https://github.com/drakeg/quarter-alley/releases/latest) [![Issues](https://img.shields.io/github/issues/drakeg/quarter-alley)](https://github.com/drakeg/quarter-alley/issues) [![Pull requests](https://img.shields.io/github/issues-pr/drakeg/quarter-alley)](https://github.com/drakeg/quarter-alley/pulls)
 <!-- madmallard-badges:end -->
@@ -72,14 +72,12 @@ quarter-alley/
     ├── fenceline/index.html
     └── lightline/index.html
 ├── leaderboards/index.html           ← public high scores (needs accounts)
-├── supabase/schema.sql               ← database for accounts, tokens and scores
-├── supabase/payments.sql             ← purchase ledger for the token shop
-├── supabase/support.sql              ← refunds and the contact inbox
-├── supabase/functions/               ← shop + stripe-webhook (Edge Functions)
-├── docs/LOGIN.md                     ← how to switch on accounts
+├── server/ · api/                    ← accounts, tokens, scores and the shop
+├── db/migrations/                    ← database, applied by the server on its first request
+├── docs/LOGIN.md                     ← hosting, accounts and the admin
 ├── docs/PAYMENTS.md                  ← how to connect Stripe for the token shop
 ├── legal/terms · legal/privacy · legal/refunds  ← policy pages
-├── contact/                          ← contact form (private inbox in Supabase)
+├── contact/                          ← contact form (private inbox)
 ├── tests/                            ← static checks + browser tests (npm test)
 ├── docker-compose.yml                ← LAN test server and containerized tests
 └── AGENTS.md · CONTRIBUTING.md · SPRINTS.md · BACKLOG.md · RELEASES.md · SECURITY.md
@@ -87,7 +85,7 @@ quarter-alley/
 
 ## Try it locally
 
-Opening `index.html` directly works, but a local server behaves exactly like real hosting.
+The Compose setup below is the whole arcade: site, accounts server and database. The first visit asks you to create the admin account.
 
 **Docker Compose (recommended, reachable from your phone on the same Wi-Fi):**
 
@@ -97,7 +95,7 @@ docker compose up -d
 
 Open http://localhost:8080 on this computer, or `http://<this computer's LAN IP>:8080` on a phone or tablet (on a Mac: `ipconfig getifaddr en0`). Edits show up on refresh. Use `QA_PORT=9000 docker compose up -d` for another port, and `docker compose down` to stop.
 
-**Without Docker:** `npm run serve` (or `python3 -m http.server 8080 --bind 0.0.0.0`).
+**Without Docker:** `npm ci`, then `DATABASE_URL=postgres://… npm start` (any PostgreSQL 15+) serves everything on :3000. Without `DATABASE_URL` every game still works, for guests only.
 
 ## Testing
 
@@ -108,17 +106,17 @@ docker compose --profile test run --rm tests  # same browser tests, inside Docke
 ```
 
 - `npm run lint` checks every page's scripts compile, every game is wired to the coin slot and registered on the hub, leaderboards and bug form, and that no secret keys are in the site.
-- `npm run e2e` (Playwright) boots every game and plays it for a few seconds with no script errors, and checks the hub, leaderboards and coin slot on desktop and phone. Tests run offline: accounts are skipped and libraries are served locally.
+- `npm run e2e` (Playwright) boots every game and plays it for a few seconds with no script errors, and checks the hub, leaderboards and coin slot on desktop and phone. Tests run offline: the accounts server is faked and libraries are served locally.
+- `npm run test:db` and `npm run test:api` check wallets, sign-in and payments against a disposable PostgreSQL.
 - GitHub Actions runs all of this, a Docker Compose check, the Mad Mallard standards check and CodeQL on every pull request.
 
 ## Put it on the web
 
-Any static host works. Upload the **contents** of this folder as the site root.
+- **Vercel (free plan works):** import the repo, add `DATABASE_URL` (any PostgreSQL 15+, such as a free Neon database), deploy, and create the admin account on your first visit.
+- **Docker:** `docker compose up -d` on any machine.
+- **Guests only:** any static host, including GitHub Pages, works with no server. Sign-in, leaderboards and the shop stay off.
 
-- **Netlify** (easiest): go to app.netlify.com/drop and drag the project folder onto the page. You get a live URL in seconds, and can attach your own domain later.
-- **Cloudflare Pages**: Create project → Upload assets → drop the folder.
-- **GitHub Pages**: in this repo, Settings → Pages → Deploy from a branch → `main`, `/ (root)`. The site appears at `https://drakeg.github.io/quarter-alley/`.
-- **Your own server** (Apache/Nginx/shared hosting): copy the files into the web root (e.g. `/var/www/html` or `public_html`) via SFTP. No configuration needed.
+Settings are in [`.env.example`](.env.example); details in [docs/LOGIN.md](docs/LOGIN.md).
 
 HTTPS is recommended (all the hosts above provide it free).
 
@@ -138,9 +136,9 @@ Every game here is an original design: its own name, characters, story and art. 
 
 Every game start goes through `Arcade.insertCoin(callback)` in `assets/arcade.js`, which shows the coin-slot screen and spends one token.
 
-- Guests receive **2** free tokens each Monday at 00:00 UTC. Registered and paid accounts receive **5** weekly after the tier migration is deployed. Purchased credits never expire; unused free credits do not accumulate. Legacy production wallets may still use the old policy until migration.
-- Admins (set in the database, see `docs/LOGIN.md`) play free and can give tokens to other players.
-- Settings are at the top of `assets/arcade.js` (`maxTokens`, `refillMinutes`, `freePlay`). The authoritative weekly policy is in `supabase/token-tiers.sql`; `schema.sql` is the legacy baseline.
+- Guests receive **2** free tokens each Monday at 00:00 UTC. Registered and paid accounts receive **5**. Purchased credits never expire; unused free credits do not accumulate.
+- Admins (see `docs/LOGIN.md`) play free and can give tokens to other players.
+- Settings are at the top of `assets/arcade.js` (`guestMaxTokens`, `freePlay`). The weekly policy for accounts is in `db/migrations/0005_token_tiers.sql`.
 - For **local development only** (`localhost`, `127.0.0.1`, or loopback IPv6), add `?freeplay` to a game URL to test without spending tokens. Public deployments ignore this switch.
 - Guests' tokens live in their browser (localStorage), where anyone can edit them. Signed-in players' tokens live on the server, which is the groundwork for selling tokens later.
 
@@ -156,7 +154,7 @@ To gate a new game, include the script and wrap its start:
 
 ## Accounts and leaderboards
 
-Players can sign in with an email link, Google or GitHub. Signed-in players' tokens live on the server and their scores go to the [leaderboards](leaderboards/). New signed-in players currently start with 30 tokens on the server; the approved five-free-token migration is pending. Guests still play with tokens saved in their browser. Setup notes are in [docs/LOGIN.md](docs/LOGIN.md). Games report scores with `Arcade.submitScore(score)` at game over.
+Players sign in with an email and password. Sign-in is the arcade's own code, so no login company is involved. Signed-in players' tokens live on the server and their scores go to the [leaderboards](leaderboards/). New players start with 5 tokens. Guests still play with tokens saved in their browser. Setup notes are in [docs/LOGIN.md](docs/LOGIN.md). Games report scores with `Arcade.submitScore(score)` at game over.
 
 ## Community and sponsorships
 

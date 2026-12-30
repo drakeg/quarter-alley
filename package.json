@@ -2,18 +2,35 @@
   "name": "quarter-alley",
   "version": "1.0.0",
   "private": true,
-  "description": "Original retro-style browser arcade. Static site; these packages are for testing only.",
+  "description": "Original retro-style browser arcade: static pages plus a small server for accounts, tokens and scores.",
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/drakeg/quarter-alley.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/drakeg/quarter-alley.git"
+  },
   "homepage": "https://drakeg.github.io/quarter-alley/",
   "scripts": {
-    "serve": "python3 -m http.server 8080 --bind 0.0.0.0",
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "build": "rm -rf public && mkdir public && cp -r index.html assets games leaderboards contact legal public/",
+    "reset-link": "node server/reset-link.js",
     "lint": "node tests/check-site.mjs",
     "e2e": "playwright test",
-    "test": "npm run lint && npm run e2e"
+    "test": "npm run lint && npm run e2e",
+    "test:db": "db/tests/run.sh",
+    "test:api": "node --test --test-concurrency=1 \"server/**/*.test.js\""
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
     "three": "0.128.0"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "nodemailer": "^11.4.1",
+    "pg": "^8.23.1"
   }
 }

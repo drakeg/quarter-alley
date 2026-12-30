@@ -8,13 +8,13 @@ select public.qa_assert(
    from public.wallets where user_id = '00000000-0000-4000-8000-000000000002'),
   'existing purchase history and larger balances preserved');
 select public.qa_assert(
-  not has_function_privilege('anon', 'public.get_wallet_details()', 'EXECUTE')
-  and not has_function_privilege('authenticated',
+  not has_function_privilege('app_anon', 'public.get_wallet_details()', 'EXECUTE')
+  and not has_function_privilege('app_user',
     'public.credit_purchase(uuid,text,text,integer,integer,text,text)', 'EXECUTE'),
   'only authorized roles may call sensitive RPCs');
 
 -- New account gets exactly five free credits and no purchased bonus credits.
-insert into auth.users(id,email)
+insert into app_auth.users(id,email)
 values ('00000000-0000-4000-8000-000000000003','new@example.invalid');
 select public.qa_assert(
   (select tokens = 5 and free_tokens = 5 and bonus_tokens = 0 and not has_purchased
@@ -22,8 +22,8 @@ select public.qa_assert(
   'new signed-in player starts with five');
 
 -- A normal signed-in player spends free credits before bonus.
-select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000001', false);
-set role authenticated;
+select set_config('app.user_id', '00000000-0000-4000-8000-000000000001', false);
+set role app_user;
 select public.spend_token();
 reset role;
 select public.qa_assert(
@@ -32,7 +32,7 @@ select public.qa_assert(
   'spending consumes free before purchased');
 update public.wallets set last_regen = now() - interval '7 days'
 where user_id = '00000000-0000-4000-8000-000000000001';
-set role authenticated;
+set role app_user;
 select * from public.get_wallet_details();
 reset role;
 select public.qa_assert(
@@ -44,7 +44,7 @@ select public.qa_assert(
 update public.wallets set free_tokens = 0, tokens = bonus_tokens,
   last_regen = date_trunc('week', now() at time zone 'UTC') at time zone 'UTC'
 where user_id = '00000000-0000-4000-8000-000000000001';
-set role authenticated;
+set role app_user;
 select * from public.get_wallet_details();
 reset role;
 select public.qa_assert(
@@ -55,7 +55,7 @@ select public.qa_assert(
 -- When free balance is zero, the next game consumes a bonus token.
 update public.wallets set free_tokens = 0, tokens = bonus_tokens, last_regen = now()
 where user_id = '00000000-0000-4000-8000-000000000001';
-set role authenticated;
+set role app_user;
 select public.spend_token();
 reset role;
 select public.qa_assert(
@@ -66,7 +66,7 @@ select public.qa_assert(
 -- Admin never spends either balance and can gift bonus credits.
 update public.wallets set is_admin = true
 where user_id = '00000000-0000-4000-8000-000000000001';
-set role authenticated;
+set role app_user;
 select public.spend_token();
 select public.grant_tokens('new@example.invalid', 4);
 reset role;
@@ -80,7 +80,6 @@ select public.qa_assert(
   'admin grants are bonus tokens');
 
 -- Payment ledger retry, partial refund, insufficient balance and future offset.
-set role service_role;
 select public.credit_purchase('00000000-0000-4000-8000-000000000003',
   'session-1','pocket',60,600,'usd','payment-1');
 select public.credit_purchase('00000000-0000-4000-8000-000000000003',
@@ -93,7 +92,6 @@ select public.qa_assert(
 select public.qa_assert(
   (select count(*) = 1 from public.purchases where stripe_session = 'session-1'),
   'duplicate session does not duplicate ledger');
-set role service_role;
 select public.refund_purchase('payment-1', 300); -- 50% => 30 tokens reversed
 select public.refund_purchase('payment-1', 300); -- replay does nothing
 reset role;
@@ -104,7 +102,6 @@ select public.qa_assert(
 -- Simulate bonus credits spent before the remaining 50% is refunded.
 update public.wallets set bonus_tokens = 2, tokens = free_tokens + 2
 where user_id = '00000000-0000-4000-8000-000000000003';
-set role service_role;
 select public.refund_purchase('payment-1', 600); -- another 30 tokens, only 2 bonus remain
 reset role;
 select public.qa_assert(
@@ -112,7 +109,6 @@ select public.qa_assert(
           and refund_debt = 28 and has_purchased
    from public.wallets where user_id = '00000000-0000-4000-8000-000000000003'),
   'spent-token refund keeps free credits and records debt');
-set role service_role;
 select public.credit_purchase('00000000-0000-4000-8000-000000000003',
   'session-2','pocket',20,200,'usd','payment-2');
 select public.credit_purchase('00000000-0000-4000-8000-000000000003',

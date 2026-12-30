@@ -10,29 +10,28 @@ Every game is an original design with its own name, characters and art. Never us
 | Priority | Item | Sprint | Status |
 |---|---|---|---|
 | P0 | Mad Mallard standards: docs, CI, tests, Docker Compose, badges | 1 | ✅ Done (#2) |
+| P0 | Owner: host the arcade with its server and create the admin account (`docs/LOGIN.md`) | 2 | Waiting on owner |
 | P1 | Configure GitHub Discussions templates, category guidance and community links | 2 | In progress |
 | P1 | Verify GitHub Sponsors payout profile and add an approved funding destination (FUNDING.yml) | 2 | Waiting on verified sponsor URL |
 | P1 | Plan sponsorship recognition without promising unimplemented paid features | Later | Planned |
 | P0 | Terms, Privacy and Refund policy pages + contact route in the footer (needed for Stripe activation) | 2 | In review |
 | P0 | Owner: review the policy pages (plain-language drafts, not legal advice) | 2 | Waiting on owner |
 | P0 | Owner: publish the v1.0.0 GitHub release | 1 | ✅ Done |
-| P0 | Owner: set Site URL and redirect URLs in Supabase (Authentication → URL Configuration, `docs/LOGIN.md` step 2) | 2 | Waiting on owner |
 | P0 | Owner: connect Stripe in test mode (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, see `docs/PAYMENTS.md`) | 2 | Waiting on owner |
-| P0 | Owner: confirm the admin account's email so admin rights can be granted in Supabase | 2 | Waiting on owner |
 | P1 | Refunds and disputes take back the refunded tokens | 2 | In review |
 | P1 | Purchase history in the account menu | 2 | In review |
 | P2 | Owner: add `charge.refunded` and `charge.dispute.created` to the Stripe webhook events when connecting Stripe | 2 | Waiting on owner |
-| P2 | Email the owner when a contact message arrives (Supabase database webhook or scheduled digest) | Later | Backlog |
+| P2 | Email the owner when a contact message arrives (needs SMTP) | Later | Backlog |
 | P0 | Prevent the public `?freeplay` development bypass from skipping paid coin slots | 2 | Fix in review |
 | P0 | Implement four token tiers (guest 2, registered 5, paid 5 + purchases, admin unlimited); preserve existing balances and payment/refund integrity (docs/TOKEN-TIERS.md) | 2 | Code in review; production migration pending |
-| P1 | Custom email sender (SMTP) in Supabase; the built-in sender only sends a few emails an hour | 2 | Waiting on owner |
+| P1 | Email sender: set `SMTP_URL` so players can reset their own password | 2 | Waiting on owner |
 | P1 | Sponsor slots for small businesses (e.g. campgrounds, RV dealers): billboards in Sunset Circuit, cabinet marquees | Later | Backlog |
 | P1 | Supporter tier: unlimited play and cosmetic skins (Stripe subscription) | Later | Backlog |
 | P1 | Weekly leaderboards and a score of the day | 4 | Planned |
 | P1 | Install as an app (PWA) and offline guest play | 4 | Planned |
 | P2 | Profile page: display name, avatar color, play history | Later | Backlog |
 | P2 | Optional "watch a short ad for 5 tokens" | Later | Backlog |
-| P2 | Bug reports without a GitHub account (form service or Supabase table) | Later | Backlog |
+| P2 | Bug reports without a GitHub account (form saved to the database) | Later | Backlog |
 | P2 | Custom domain | Later | Backlog |
 | P2 | Global settings: sound volume, key remapping, reduced motion | 4 | Planned |
 | P2 | Privacy-friendly visit counts per game | Later | Backlog |

@@ -38,14 +38,14 @@ test('contact form validates and fails politely when offline', async ({ page }) 
   await expect(page.locator('#msg')).toHaveText(/more detail/);
   await page.fill('textarea[name=body]', 'My tokens did not arrive after buying a roll.');
   await page.getByRole('button', { name: 'Send message' }).click();
-  await expect(page.locator('#msg')).toHaveText(/can't be sent right now/);    // Supabase is blocked in tests
+  await expect(page.locator('#msg')).toHaveText(/can't be sent right now/);    // there is no server in tests
   expect(errors).toEqual([]);
 });
 
 test('contact form sends to the inbox', async ({ page }) => {
   await prepare(page);
   let sent = null;
-  await page.route(/\/rest\/v1\/rpc\/send_message/, async (r) => { sent = r.request().postDataJSON(); await r.fulfill({ status: 204, body: '' }); });
+  await page.route('**/api/rpc/send_message', async (r) => { sent = r.request().postDataJSON(); await r.fulfill({ json: { data: null } }); });
   await page.goto('./contact/');
   await page.fill('input[name=name]', 'Pat');
   await page.fill('input[name=email]', 'pat@example.com');
