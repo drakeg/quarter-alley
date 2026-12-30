@@ -14,7 +14,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const api = nodeHandler(createApp())
 
 async function site(req, res) {
-  const { pathname, search } = new URL(req.url, 'http://x')
+  const { pathname, search } = new URL(`http://x${req.url}`) // not a base URL: "//" would be read as a host
   let name = '/index.html'
   try {
     if (!APP_PAGES.includes(pathname)) name = path.posix.normalize(decodeURIComponent(pathname))
@@ -22,7 +22,7 @@ async function site(req, res) {
     const file = path.join(ROOT, name)
     if (!PUBLIC.test(name) || /\/\./.test(name)) throw new Error('not public')
     const info = await stat(file)
-    if (info.isDirectory()) { res.writeHead(302, { Location: `${pathname}/${search}` }).end(); return }
+    if (info.isDirectory()) { res.writeHead(302, { Location: `${name}/${search}` }).end(); return }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'strict-origin-when-cross-origin' })
     createReadStream(file).on('error', () => res.destroy()).pipe(res)
   } catch { res.writeHead(404).end('Not found') }
