@@ -26,7 +26,7 @@ services:
     restart: unless-stopped
 
   db:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_PASSWORD: postgres       # reachable only from the other containers
       POSTGRES_DB: arcade
