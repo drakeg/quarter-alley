@@ -6,15 +6,16 @@ Applies to people and AI agents working in this repository. Follows the [Mad Mal
 
 1. Read README, [SPRINTS.md](SPRINTS.md), [BACKLOG.md](BACKLOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASES.md](RELEASES.md), [SECURITY.md](SECURITY.md) and the workflows in `.github/workflows/`.
 2. Tie the change to the current sprint or a backlog item. Urgent fixes may go first, then get recorded.
-3. Work on a branch and open a pull request. `main` deploys straight to GitHub Pages, so changes should pass CI before merging; a separate human review is optional unless explicitly required by repository protections.
+3. Work on a branch and open a pull request. `main` deploys straight to the live site, so changes should pass CI before merging; a separate human review is optional unless explicitly required by repository protections.
 
 ## Project rules (non-negotiable)
 
 - **Originality.** Every game is an original design with its own name, characters, story and art. Classics, films and shows may inspire gameplay, but their names, characters and catchphrases never appear in code, page text, docs, commit messages, PRs or issues.
-- **No personal data in the repo.** Never commit anyone's email address. Admin rights are granted directly in Supabase, never by code.
-- **Secrets stay out of the site.** Only the public Supabase anon key may ship in `assets/arcade.js`. The service_role key and Stripe secrets live only in Supabase secrets. `npm run lint` fails if one leaks.
-- **Static site.** No build step for the site itself. `package.json` exists only for tests.
-- **Prices live on the server.** Token packs are defined in `supabase/functions/shop/index.ts` and `supabase/functions/stripe-webhook/index.ts`; change both together.
+- **No personal data in the repo.** Never commit anyone's email address. The first account on a new arcade is the admin; others are granted with SQL ([docs/LOGIN.md](docs/LOGIN.md)).
+- **Own authentication.** Never add a vendor's sign-in service, or code that only runs on one database host.
+- **Secrets stay out of the site.** The database address and Stripe secrets live only in the host's settings. `npm run lint` fails if one leaks.
+- **Static pages.** Games and pages have no build step and must work with no server, for guests. `npm run build` only copies them to `public/` for Vercel.
+- **Prices live on the server.** Token packs are defined in `server/shop.js`.
 
 ## Adding a game
 
@@ -29,6 +30,8 @@ Applies to people and AI agents working in this repository. Follows the [Mad Mal
 npm ci
 npm run lint        # syntax, registration, leaked secrets (no browser)
 npm run e2e         # every game + hub + coin slot, desktop and phone
+npm run test:db     # wallets, conversion (disposable PostgreSQL)
+npm run test:api    # sign-in, tokens, payments (needs TEST_DATABASE_URL)
 docker compose up -d   # LAN test server on :8080 (see README)
 ```
 
@@ -41,8 +44,9 @@ Report test failures accurately; never mark a check as passing without running i
 
 ## Database and functions
 
-- Schema changes go in `supabase/*.sql` and require isolated SQL tests plus a staging verification before production. Wallet migrations are applied after `schema.sql`, `payments.sql` and `support.sql`; never re-run legacy wallet function files after `token-tiers.sql` without updating them for the new schema. Never run a production migration without a verified database backup.
-- Edge Functions live in `supabase/functions/<name>/index.ts` and are deployed from there. `stripe-webhook` must stay deployed with JWT checks off; it verifies Stripe's signature instead.
+- Schema changes are new files in `db/migrations/`, applied by the server on its first request. Never edit one that has shipped. Use `app_auth.uid()`, grant to `app_user` or `app_anon`, name new tables and functions in `server.config.js`, and add a test. Back up before a change to a live database.
+- `server/` comes from madmallard-auth-starter. The arcade's own code is `app.js`, `shop.js` and the file serving in `index.js`; `migrate.js` also needs `CONVERT_SUPABASE_AUTH=yes` before it converts an old database.
+- `/api/stripe-webhook` takes no cookie; it verifies Stripe's signature instead.
 
 ## PR merging
 

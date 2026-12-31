@@ -3,3 +3,7 @@ test-results/
 playwright-report/
 .standards/
 .DS_Store
+public/
+.env*
+!.env.example
+.vercel/

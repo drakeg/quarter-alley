@@ -94,7 +94,7 @@ for (const page of pages) {
 
 // 5. Secrets never ship in the site or repo.
 const scan = ['assets/arcade.js', ...pages, 'README.md', 'docs/LOGIN.md', 'docs/PAYMENTS.md',
-  'supabase/functions/shop/index.ts', 'supabase/functions/stripe-webhook/index.ts'].filter((p) => existsSync(join(root, p)));
+  'server/shop.js', '.env.example'].filter((p) => existsSync(join(root, p)));
 for (const p of scan) {
   const text = read(p);
   if (/sk_(live|test)_[A-Za-z0-9]{10,}|whsec_[A-Za-z0-9]{10,}|rk_(live|test)_[A-Za-z0-9]{10,}/.test(text)) fail(`${p}: looks like a Stripe secret key`);

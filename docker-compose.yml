@@ -3,17 +3,40 @@
 #   docker compose --profile test run --rm tests   → browser tests against that server
 services:
   web:
-    image: nginx:1.31-alpine
+    build: .
     ports:
-      - "${QA_PORT:-8080}:80"           # binds all interfaces, so the LAN can reach it
-    volumes:
-      - ./:/usr/share/nginx/html:ro     # edits show up on refresh, no rebuild
-      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - "${QA_PORT:-8080}:8080"         # binds all interfaces, so the LAN can reach it
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/arcade
+    volumes:                            # edits to games and pages show up on refresh, no rebuild
+      - ./index.html:/app/index.html:ro
+      - ./assets:/app/assets:ro
+      - ./games:/app/games:ro
+      - ./leaderboards:/app/leaderboards:ro
+      - ./contact:/app/contact:ro
+      - ./legal:/app/legal:ro
+    depends_on:
+      db:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
       interval: 5s
-      timeout: 3s
+      timeout: 5s
       retries: 10
+    restart: unless-stopped
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres       # reachable only from the other containers
+      POSTGRES_DB: arcade
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "arcade"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
     restart: unless-stopped
 
   tests:
@@ -24,9 +47,12 @@ services:
       - ./:/work
       - /work/node_modules
     environment:
-      BASE_URL: http://web/
+      BASE_URL: http://web:8080/
       CI: "1"
     command: sh -c "npm ci --no-audit --no-fund && npx playwright test"
     depends_on:
       web:
         condition: service_healthy
+
+volumes:
+  db:

@@ -1,83 +1,59 @@
-# Turning on player accounts
+# Player accounts
 
-The arcade works without accounts: everyone plays as a guest and tokens and high scores stay in their browser. Switching on accounts lets players:
+Accounts are the arcade's own code (`server/`, from [madmallard-auth-starter](https://github.com/drakeg/madmallard-auth-starter)): passwords are stored as scrypt hashes, and the session is a cookie that scripts can't read. No login company is involved. With an account, players keep their tokens on every device, appear on the [leaderboards](../leaderboards/) and can buy tokens. Everyone else plays as a guest.
 
-- sign in with an email link, Google or GitHub
-- keep their tokens on every device (tokens are spent on the server, so they can't be edited in the browser)
-- if they're an admin, play with unlimited tokens and give tokens to other players
-- save high scores and appear on the [leaderboards](../leaderboards/)
+## Switch it on
 
-Accounts use [Supabase](https://supabase.com), which has a free tier that comfortably covers a hobby arcade.
+1. Host the arcade somewhere that runs its server: Vercel (import the repo) or `docker compose up -d`. GitHub Pages only serves guests.
+2. Set `DATABASE_URL` to any PostgreSQL 15+. A free [Neon](https://neon.tech) database works. The tables are created on the first request.
+3. Open the site **straight away** and create the admin account. The form shows until an admin exists, so whoever gets there first is the admin.
 
-**Status:** the `quarter-alley` Supabase project exists, `schema.sql` has been run, and the site is connected (steps 1 and 3 are done). Step 2 still needs doing in the Supabase dashboard so sign-in links come back to the live site.
+Admins play for free and get a **Give tokens** form in the account menu.
 
-## 1. Create the project (about 5 minutes)
+## Optional: email
 
-1. Sign up at supabase.com and click **New project**. Pick any name (for example `quarter-alley`), set a database password, and choose the region closest to most players.
-2. When it's ready, open **SQL Editor → New query**, paste the whole of [`supabase/schema.sql`](../supabase/schema.sql), and click **Run**. You should see "Success. No rows returned."
+Set `SMTP_URL`, `MAIL_FROM` and `APP_URL` (see [`.env.example`](../.env.example)). New players then confirm their address, and anyone can reset their own password. Without it, make a one-time link for someone:
 
-## 2. Tell Supabase where the site lives
-
-Open **Authentication → URL Configuration**:
-
-- **Site URL:** `https://drakeg.github.io/quarter-alley/` (or your custom domain)
-- **Redirect URLs:** add `https://drakeg.github.io/quarter-alley/**` and, for local testing, `http://localhost:8000/**`
-
-## 3. Connect the site
-
-Open **Project Settings → API** and copy:
-
-- the **Project URL** (looks like `https://abcdxyz.supabase.co`)
-- the **anon public** key
-
-Paste them into the `CONFIG` block at the top of `assets/arcade.js`:
-
-```js
-supabaseUrl: 'https://abcdxyz.supabase.co',
-supabaseAnonKey: 'eyJhbGciOi...'
+```bash
+DATABASE_URL=... npm run reset-link -- player@example.com https://your-arcade.example
 ```
 
-The anon key is designed to be public. The database rules in `schema.sql` decide what each player may read and change. Never paste the **service_role** key into the site.
-
-Commit and push. A **Sign in** button now works on every page.
-
-## 4. Make yourself an admin
-
-1. Open the live site and sign in once (this creates your player record).
-2. In Supabase, open **SQL Editor → New query**, paste this with **your** email, and click **Run**:
+## More admins
 
 ```sql
 update public.wallets set is_admin = true
-where user_id = (select id from auth.users where lower(email) = lower('you@example.com'));
+where user_id = (select id from app_auth.users where lower(email) = lower('someone@example.com'));
 ```
 
-3. Refresh the site. The token counter shows **∞ Admin**, games never cost you a token, and your account menu gains a **Give tokens** form for sending tokens to any player by email.
+Players can't do this themselves. Never commit anyone's email to the repo.
 
-Run the query in Supabase only; don't put your email in the repo. Add more admins the same way, or remove one with `set is_admin = false`. Players can't make themselves admins: the database only lets this query, run from the dashboard, change that flag.
+## Bringing over the old Supabase database
 
-## 5. Optional: Google and GitHub sign-in
+Only needed to keep existing players, wallets or scores. For a fresh start, use a new database and skip this.
 
-Email links work as soon as the steps above are done. To add the buttons for Google and GitHub:
+1. In the Supabase dashboard, restore the `quarter-alley` project.
+2. Back it up. **Connect** shows the *Session pooler* address:
+   ```bash
+   read -rs URL   # paste the address, press Enter
+   docker run --rm -e URL="$URL" postgres:17 sh -c 'pg_dump "$URL" -Fc -n public -n auth' > arcade-before.dump
+   docker run --rm -i postgres:17 pg_restore -l < arcade-before.dump | grep -c 'TABLE DATA'
+   ```
+   Keep the file private.
+3. On the new host, set `DATABASE_URL` to the *Transaction pooler* address plus `?sslmode=no-verify`, and `CONVERT_SUPABASE_AUTH=yes`. Deploy and open `/api/health`. The conversion finishes completely or changes nothing. Then remove `CONVERT_SUPABASE_AUTH`.
+4. Create the admin account right away if there wasn't one before.
 
-- **GitHub:** create an OAuth app at github.com → Settings → Developer settings → OAuth Apps. Use the callback URL shown in Supabase under **Authentication → Providers → GitHub**, then paste the app's Client ID and Secret into that Supabase page and enable it.
-- **Google:** create OAuth credentials in Google Cloud Console (APIs & Services → Credentials → OAuth client ID → Web application) with the callback URL Supabase shows under **Authentication → Providers → Google**, then paste the ID and secret into Supabase and enable it.
-
-Until a provider is enabled, its button tells players to use the email link instead.
+Players used emailed links, Google or GitHub before, so they have no password yet. With email set up they choose one through **Forgot password?**; otherwise send them a `reset-link`. Old 30-token wallets become 5 free and 25 bonus tokens.
 
 ## How it fits together
 
 | Piece | Where |
 |---|---|
 | Sign-in window, account menu, coin slot, score saving | `assets/arcade.js` |
-| Tables, security rules, token and score functions | `supabase/schema.sql` |
+| Accounts, sessions, access to tables | `server/api.js`, `server/data.js` |
+| Tables, security rules, token and score functions | `db/migrations/` |
+| Which tables and functions a browser may reach | `server.config.js` |
 | Public leaderboards | `leaderboards/index.html` |
 
-- **Tokens:** guests hold up to 2 browser tokens. Until `supabase/token-tiers.sql` is applied, signed-in players retain the legacy 30-token server cap. The migration sets a five-free-token server cap and separates bonus credits from purchases/admin gifts, preserving existing balances. Admins never spend tokens.
-- **Scores:** games call `Arcade.submitScore(score)` at game over. Signed-in players' scores are saved; guests get a prompt to sign in.
-- **Leaderboards:** `top_scores(game)` returns each player's best score for a game, top 10.
-
-Scores are still reported by the player's browser, so a determined cheater could fake one. Server-side replay checks are a possible later step if leaderboards start to matter (for example, prizes).
-
-## Selling tokens
-
-The token shop is built: Stripe Checkout plus two Supabase Edge Functions. It stays hidden until Stripe is connected. See [PAYMENTS.md](PAYMENTS.md).
+- **Tokens:** guests hold up to 2 browser tokens. Signed-in players hold up to 5 free tokens, reset each Monday, plus any bonus tokens. Admins never spend tokens.
+- **Scores** are reported by the player's browser, so a determined cheater could fake one. Server-side replay checks are a possible later step.
+- **Selling tokens:** see [PAYMENTS.md](PAYMENTS.md).

@@ -1,4 +1,4 @@
--- Run AFTER re-applying token-tiers.sql to prove idempotence.
+-- Run AFTER re-applying 0005_token_tiers.sql to prove idempotence.
 select public.qa_assert(
   (select free_tokens = 5 and bonus_tokens = 2 and tokens = 7 and
           refund_debt = 0 and has_purchased
